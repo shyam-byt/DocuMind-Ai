@@ -48,13 +48,19 @@ app.include_router(auth_router)
 app.include_router(profile_router)
 
 
-# CORS configuration for local and mobile testing
+# CORS configuration for local and production
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
+        # Local development
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
         "http://10.83.129.218:5173",
+
+        # Render production frontend
+        "https://documind-ai-frontend-9kcr.onrender.com",
     ],
     allow_credentials=True,
     allow_methods=["*"],
