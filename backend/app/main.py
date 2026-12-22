@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from typing import Literal
 from app.api.v1.profile import router as profile_router
+from fastapi.responses import FileResponse
 
 import fitz
 from dotenv import load_dotenv
@@ -413,6 +414,37 @@ def get_documents(db: Session = Depends(get_db)):
         "total": len(document_list),
     }
 
+ # Open uploaded PDF in browser
+@app.get("/documents/{filename}/file")
+def get_document_file(
+    filename: str,
+    db: Session = Depends(get_db),
+):
+    safe_name = Path(filename).name
+
+    document = get_document_by_filename(db, safe_name)
+
+    if not document:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found.",
+        )
+
+    file_path = Path(document.file_path)
+
+    if not file_path.exists() or file_path.suffix.lower() != ".pdf":
+        raise HTTPException(
+            status_code=404,
+            detail="PDF file not found on server.",
+        )
+
+    return FileResponse(
+        path=file_path,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{safe_name}"'
+        },
+    )
 
 # Get extracted PDF text
 @app.get("/documents/{filename}/text")
