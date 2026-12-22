@@ -76,11 +76,17 @@ function App() {
   const [selectedDocument, setSelectedDocument] = useState("");
   const [uploading, setUploading] = useState(false);
 
-  // Document preview
+  // Document text preview
   const [previewText, setPreviewText] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
   const [chunkCount, setChunkCount] = useState(0);
+
+  // PDF Viewer
+  const [pdfUrl, setPdfUrl] = useState("");
+  const [pdfFilename, setPdfFilename] = useState("");
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfError, setPdfError] = useState("");
 
   // AI Assistant
   const [question, setQuestion] = useState("");
@@ -100,6 +106,15 @@ function App() {
     "Content-Type": "application/json",
   });
 
+  // Release old PDF URL when it changes or component unmounts
+  useEffect(() => {
+    return () => {
+      if (pdfUrl) {
+        URL.revokeObjectURL(pdfUrl);
+      }
+    };
+  }, [pdfUrl]);
+
   // Login successful
   const handleLogin = (newToken: string, newUser: AuthUser) => {
     localStorage.setItem("access_token", newToken);
@@ -114,18 +129,22 @@ function App() {
 
   // Logout
   const handleLogout = () => {
+    setToken(null);
+    setUser(null);
+
     localStorage.removeItem("access_token");
     localStorage.removeItem("user");
     localStorage.removeItem("userName");
-
-    setToken(null);
-    setUser(null);
 
     setDocuments([]);
     setSelectedDocument("");
     setChatMessages([]);
     setSources([]);
     setSearchResults([]);
+
+    setPdfUrl("");
+    setPdfFilename("");
+    setPdfError("");
 
     navigate("/login", { replace: true });
   };
@@ -172,7 +191,7 @@ function App() {
     }
   };
 
-  // Load document preview
+  // Load extracted document text
   const loadDocumentPreview = async (filename: string) => {
     if (!token || !filename || filename === "__all__") {
       setPreviewText("");
@@ -200,7 +219,7 @@ function App() {
         throw new Error(data.detail || "Unable to load document preview.");
       }
 
-      setPreviewText(data.text || "");
+      setPreviewText(data.text || data.extracted_text || "");
       setChunkCount(data.chunk_count || 0);
     } catch (error) {
       setPreviewText("");
@@ -223,7 +242,7 @@ function App() {
     }
   }, [token]);
 
-  // Update document preview when selection changes
+  // Update text preview when selection changes
   useEffect(() => {
     if (selectedDocument && selectedDocument !== "__all__") {
       loadDocumentPreview(selectedDocument);
@@ -292,6 +311,60 @@ function App() {
     setSearchError("");
   };
 
+  // Open PDF viewer
+  const handleOpenPdf = async (filename: string) => {
+    if (!token || !filename) return;
+
+    setPdfLoading(true);
+    setPdfError("");
+    setPdfFilename(filename);
+
+    setPdfUrl("");
+
+    try {
+      const response = await fetch(
+        `${API_URL}/documents/${encodeURIComponent(filename)}/file`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.detail || "Unable to open PDF.");
+      }
+
+      const blob = await response.blob();
+
+      if (blob.type !== "application/pdf") {
+        throw new Error("The server did not return a valid PDF.");
+      }
+
+      const objectUrl = URL.createObjectURL(blob);
+
+      setPdfUrl(objectUrl);
+      setSelectedDocument(filename);
+    } catch (error) {
+      setPdfError(
+        error instanceof Error
+          ? error.message
+          : "Unable to open PDF."
+      );
+    } finally {
+      setPdfLoading(false);
+    }
+  };
+
+  // Close PDF viewer
+  const handleClosePdf = () => {
+    setPdfUrl("");
+    setPdfFilename("");
+    setPdfError("");
+    setPdfLoading(false);
+  };
+
   // Clear AI chat
   const clearChat = () => {
     setChatMessages([]);
@@ -329,7 +402,6 @@ function App() {
 
     try {
       const isMultiDocument = selectedDocument === "__all__";
-
       const endpoint = isMultiDocument ? "/chat/multi" : "/chat";
 
       const requestBody = isMultiDocument
@@ -498,6 +570,12 @@ function App() {
                 onUpload={handleUpload}
                 onSelect={handleDocumentChange}
                 onRefresh={loadDocuments}
+                onOpenPdf={handleOpenPdf}
+                pdfUrl={pdfUrl}
+                pdfFilename={pdfFilename}
+                pdfLoading={pdfLoading}
+                pdfError={pdfError}
+                onClosePdf={handleClosePdf}
               />
             }
           />
@@ -545,18 +623,18 @@ function App() {
             }
           />
 
-       <Route
-  path="/profile"
-  element={
-    <ProfilePage
-      userName={userName}
-      token={token}
-      apiUrl={API_URL}
-      onBack={() => navigate("/settings")}
-      onNameChange={handleNameChange}
-    />
-  }
-/>
+          <Route
+            path="/profile"
+            element={
+              <ProfilePage
+                userName={userName}
+                token={token}
+                apiUrl={API_URL}
+                onBack={() => navigate("/settings")}
+                onNameChange={handleNameChange}
+              />
+            }
+          />
 
           <Route
             path="*"

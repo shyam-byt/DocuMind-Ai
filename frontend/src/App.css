@@ -3299,3 +3299,70 @@ button:disabled {
   height: 44px !important;
   min-height: 44px !important;
 }
+/* PDF Viewer */
+
+.pdf-viewer-panel {
+  overflow: hidden;
+}
+
+.pdf-viewer-header {
+  gap: 12px;
+}
+
+.pdf-title {
+  min-width: 0;
+}
+
+.pdf-title p {
+  overflow-wrap: anywhere;
+}
+
+.pdf-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 0;
+  border-top: 1px solid var(--border-color, #e5e7eb);
+}
+
+.pdf-zoom-controls,
+.pdf-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pdf-frame-container {
+  width: 100%;
+  height: 75vh;
+  min-height: 450px;
+  overflow: hidden;
+  background: #e5e7eb;
+  border-radius: 10px;
+}
+
+.pdf-frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: white;
+}
+
+@media (max-width: 600px) {
+  .pdf-toolbar {
+    align-items: stretch;
+  }
+
+  .pdf-zoom-controls,
+  .pdf-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .pdf-frame-container {
+    height: 65vh;
+    min-height: 350px;
+  }
+}
