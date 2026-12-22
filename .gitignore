@@ -221,3 +221,26 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# DocuMind-AI project
+.env.*
+!.env.example
+
+# Node dependencies
+node_modules/
+**/node_modules/
+
+# Frontend build
+frontend/dist/
+frontend/.vite/
+
+# Backend uploaded PDFs
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Backend embeddings
+backend/embeddings/
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
