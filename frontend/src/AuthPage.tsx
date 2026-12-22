@@ -122,7 +122,7 @@ function AuthLogo() {
 }
 
 function AuthPage({ onLogin }: AuthPageProps) {
-const API_URL = "http://10.83.129.218:8000";
+ const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
   const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
 
   const [screen, setScreen] = useState<"splash" | "onboarding" | "auth">("splash");

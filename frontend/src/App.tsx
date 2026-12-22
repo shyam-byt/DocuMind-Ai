@@ -21,7 +21,7 @@ import Settings from "./pages/Settings";
 import AuthPage from "./AuthPage";
 import ProfilePage from "./ProfilePage";
 
-const API_URL = "http://10.83.129.218:8000";
+const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
 type AuthUser = {
   id: number;
