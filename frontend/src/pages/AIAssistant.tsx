@@ -34,7 +34,6 @@ function AIAssistant({
   documents,
   selectedDocument,
   messages,
-  sources,
   question,
   loading,
   onDocumentChange,
@@ -47,69 +46,66 @@ function AIAssistant({
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      onSend();
+
+      if (
+        selectedDocument &&
+        question.trim() &&
+        !loading &&
+        documents.length > 0
+      ) {
+        onSend();
+      }
     }
   };
 
   return (
     <div className="assistant-page">
-      <header className="page-header">
-        <div>
-          <p className="breadcrumb">Workspace / AI Assistant</p>
-          <h2>AI Assistant</h2>
-          <p className="page-description">
-            Ask questions and get answers from your documents.
-          </p>
-        </div>
-      </header>
+      <section className="assistant-panel">
 
-      <section className="panel assistant-panel">
-        <div className="panel-header assistant-header">
-          <div>
-            <h3>DocuMind AI</h3>
-            <p>Your document intelligence assistant</p>
+        {/* Top Bar */}
+        <div className="assistant-topbar">
+          <div className="assistant-document-select">
+            <select
+              value={selectedDocument}
+              onChange={(event) => onDocumentChange(event.target.value)}
+              className="form-select assistant-select"
+              aria-label="Select document"
+            >
+              <option value="">Choose a document</option>
+
+              {documents.length > 0 && (
+                <option value="__all__">All Documents</option>
+              )}
+
+              {documents.map((doc) => (
+                <option key={doc.filename} value={doc.filename}>
+                  {doc.filename}
+                </option>
+              ))}
+            </select>
           </div>
 
           <button
             type="button"
-            className="clear-button"
+            className="clear-button assistant-clear-button"
             onClick={onClear}
           >
             Clear Chat
           </button>
         </div>
 
-        <label className="field-label">Select Chat Mode</label>
-
-        <select
-          value={selectedDocument}
-          onChange={(event) => onDocumentChange(event.target.value)}
-          className="form-select"
-        >
-          <option value="">Choose a document</option>
-
-          {documents.length > 0 && (
-            <option value="__all__">All Documents</option>
-          )}
-
-          {documents.map((doc) => (
-            <option key={doc.filename} value={doc.filename}>
-              {doc.filename}
-            </option>
-          ))}
-        </select>
-
-        <div className="chat-messages">
+        {/* Chat Messages */}
+        <div className="chat-messages assistant-chat-messages">
           {messages.length === 0 && (
-            <div className="chat-empty">
+            <div className="chat-empty assistant-empty">
               <div className="empty-icon">✦</div>
-              <p>Your AI assistant is ready</p>
+              <p>How can I help you today?</p>
               <span>
                 {!selectedDocument
-                  ? "Select a document to start."
+                  ? "Select a document above to start chatting."
                   : isAllDocuments
-                    ? "Ask questions across all uploaded PDFs."
-                    : "Start asking questions about your PDF."}
+                    ? "Ask anything about all your uploaded documents."
+                    : "Ask anything about your selected document."}
               </span>
             </div>
           )}
@@ -124,61 +120,55 @@ function AIAssistant({
               <p className="chat-sender">
                 {chat.role === "user" ? "You" : "DocuMind AI"}
               </p>
-              {chat.content}
+
+              <div className="chat-message-content">
+                {chat.content}
+              </div>
             </div>
           ))}
 
           {loading && (
             <div className="chat-bubble chat-assistant chat-thinking">
+              <p className="chat-sender">DocuMind AI</p>
               AI is thinking...
             </div>
           )}
         </div>
 
-        {sources.length > 0 && (
-          <div className="sources-panel">
-            <p className="sources-title">Retrieved Sources</p>
+        {/* Message Input */}
+        <div className="assistant-input-area">
+          <textarea
+            value={question}
+            onChange={(event) => onQuestionChange(event.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={
+              !selectedDocument
+                ? "Select a document first..."
+                : "Ask anything..."
+            }
+            rows={2}
+            className="text-area chat-input assistant-chat-input"
+            disabled={!selectedDocument || loading}
+          />
 
-            <div className="sources-list">
-              {sources.map((source, index) => (
-                <div key={index} className="source-item">
-                  <p>{source.filename}</p>
-                  <span>
-                    Chunk {source.chunk_id} · Similarity{" "}
-                    {(source.similarity_score * 100).toFixed(2)}%
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+          <button
+            type="button"
+            onClick={onSend}
+            disabled={
+              !selectedDocument ||
+              !question.trim() ||
+              loading ||
+              documents.length === 0
+            }
+            className="primary-button send-button assistant-send-button"
+          >
+            {loading ? "Thinking..." : "Send Message ↑"}
+          </button>
 
-        <textarea
-          value={question}
-          onChange={(event) => onQuestionChange(event.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={
-            isAllDocuments
-              ? "Ask anything across all documents..."
-              : "Ask anything about your document..."
-          }
-          rows={3}
-          className="text-area chat-input"
-        />
-
-        <button
-          type="button"
-          onClick={onSend}
-          disabled={
-            !selectedDocument ||
-            !question.trim() ||
-            loading ||
-            documents.length === 0
-          }
-          className="primary-button send-button"
-        >
-          {loading ? "Thinking..." : "Send Message →"}
-        </button>
+          <p className="assistant-input-hint">
+            Enter to send · Shift + Enter for a new line
+          </p>
+        </div>
       </section>
     </div>
   );
