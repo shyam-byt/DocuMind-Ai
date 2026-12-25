@@ -310,34 +310,52 @@ function App() {
   };
 
   // Open PDF viewer
+
+
+  // Open PDF viewer
   const handleOpenPdf = async (filename: string) => {
     if (!token || !filename) return;
 
     setPdfLoading(true);
     setPdfError("");
     setPdfFilename(filename);
-
     setPdfUrl("");
 
     try {
-      const response = await fetch(
-        `${API_URL}/documents/${encodeURIComponent(filename)}/file`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
+      const pdfRequestUrl = `${API_URL}/documents/${encodeURIComponent(filename)}/file`;
+
+      const response = await fetch(pdfRequestUrl, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
 
       if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.detail || "Unable to open PDF.");
+        const errorText = await response.text();
+
+        console.error("PDF API Error:", {
+          status: response.status,
+          url: response.url,
+          response: errorText,
+        });
+
+        throw new Error(`PDF request failed: ${response.status}`);
       }
+
+      const contentType = response.headers.get("content-type") || "";
+
+      console.log("PDF API Status:", response.status);
+      console.log("PDF Content Type:", contentType);
 
       const blob = await response.blob();
 
-      if (blob.type !== "application/pdf") {
-        throw new Error("The server did not return a valid PDF.");
+      if (!blob.type.toLowerCase().includes("application/pdf")) {
+        console.error("Invalid PDF response:", {
+          blobType: blob.type,
+          size: blob.size,
+        });
+
+        throw new Error("Server did not return a valid PDF.");
       }
 
       const objectUrl = URL.createObjectURL(blob);
@@ -345,6 +363,8 @@ function App() {
       setPdfUrl(objectUrl);
       setSelectedDocument(filename);
     } catch (error) {
+      console.error("PDF loading error:", error);
+
       setPdfError(
         error instanceof Error
           ? error.message
@@ -354,6 +374,7 @@ function App() {
       setPdfLoading(false);
     }
   };
+
 
   // Close PDF viewer
   const handleClosePdf = () => {
