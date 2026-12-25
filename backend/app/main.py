@@ -54,6 +54,13 @@ CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 200
 EMBEDDING_BATCH_SIZE = 20
 
+ALLOWED_MIME_TYPES = {
+    ".pdf": "application/pdf",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+}
+
 
 # FastAPI application
 app = FastAPI(title="DocuMind-AI")
@@ -122,7 +129,7 @@ def get_supabase():
     return supabase
 
 
-# Extract PDF text directly from bytes
+# Extract PDF text from bytes
 def extract_pdf_text_from_bytes(content: bytes):
     pdf = fitz.open(stream=content, filetype="pdf")
 
@@ -138,8 +145,8 @@ def extract_pdf_text_from_bytes(content: bytes):
         pdf.close()
 
 
-# Download PDF from Supabase Storage
-def download_pdf_from_storage(filename: str, document: Document):
+# Download file from Supabase Storage
+def download_file_from_storage(filename: str, document: Document):
     storage = get_supabase()
 
     stored_path = document.file_path
@@ -153,7 +160,7 @@ def download_pdf_from_storage(filename: str, document: Document):
     except Exception:
         raise HTTPException(
             status_code=404,
-            detail="PDF not found in Supabase Storage. Please upload it again.",
+            detail="File not found in Supabase Storage. Please upload it again.",
         )
 
 
@@ -338,21 +345,28 @@ async def health_check():
     }
 
 
-# Upload PDF to Supabase Storage
+# Upload PDF, JPG, JPEG and PNG
 @app.post("/upload")
-async def upload_pdf(
+async def upload_file(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
 ):
     storage = get_supabase()
 
-    if not file.filename or not file.filename.lower().endswith(".pdf"):
+    if not file.filename:
         raise HTTPException(
             status_code=400,
-            detail="Only PDF files are allowed.",
+            detail="Invalid filename.",
         )
 
     safe_name = Path(file.filename).name
+    extension = Path(safe_name).suffix.lower()
+
+    if extension not in ALLOWED_MIME_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail="Only PDF, JPG, JPEG and PNG files are allowed.",
+        )
 
     if get_document_by_filename(db, safe_name):
         raise HTTPException(
@@ -362,49 +376,91 @@ async def upload_pdf(
 
     content = await file.read()
 
+    if len(content) == 0:
+        raise HTTPException(
+            status_code=400,
+            detail="The uploaded file is empty.",
+        )
+
     if len(content) > MAX_FILE_SIZE:
         raise HTTPException(
             status_code=413,
             detail="File size exceeds 10 MB limit.",
         )
 
-    if not content.startswith(b"%PDF"):
+    mime_type = ALLOWED_MIME_TYPES[extension]
+
+    # Validate file signature
+    if extension == ".pdf" and not content.startswith(b"%PDF"):
         raise HTTPException(
             status_code=400,
             detail="Invalid PDF file.",
         )
 
-    if not client:
+    if extension in [".jpg", ".jpeg"] and not content.startswith(b"\xff\xd8\xff"):
         raise HTTPException(
-            status_code=500,
-            detail="Gemini API key is not configured.",
+            status_code=400,
+            detail="Invalid JPG image.",
         )
 
+    if extension == ".png" and not content.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid PNG image.",
+        )
+
+    extracted_text = ""
+    chunks = []
+    embeddings = []
+
+    # Process PDFs only for RAG
+    if extension == ".pdf":
+        if not client:
+            raise HTTPException(
+                status_code=500,
+                detail="Gemini API key is not configured.",
+            )
+
+        try:
+            extracted_text = extract_pdf_text_from_bytes(content)
+            chunks = split_text_into_chunks(extracted_text)
+
+            if not chunks:
+                raise HTTPException(
+                    status_code=400,
+                    detail="No readable text found in this PDF.",
+                )
+
+            embeddings = generate_embeddings(chunks)
+
+            if len(embeddings) != len(chunks):
+                raise ValueError(
+                    "Embedding count does not match chunk count."
+                )
+
+            if embeddings and len(embeddings[0]) != 3072:
+                raise ValueError(
+                    "Unexpected embedding dimensions."
+                )
+
+        except HTTPException:
+            raise
+
+        except Exception as error:
+            raise HTTPException(
+                status_code=502,
+                detail=f"PDF processing failed: {str(error)}",
+            )
+
+    # Upload file to Supabase
     uploaded_to_storage = False
 
     try:
-        extracted_text = extract_pdf_text_from_bytes(content)
-        chunks = split_text_into_chunks(extracted_text)
-
-        if not chunks:
-            raise HTTPException(
-                status_code=400,
-                detail="No readable text found in this PDF.",
-            )
-
-        embeddings = generate_embeddings(chunks)
-
-        if len(embeddings) != len(chunks):
-            raise ValueError("Embedding count does not match chunk count.")
-
-        if embeddings and len(embeddings[0]) != 3072:
-            raise ValueError("Unexpected embedding dimensions.")
-
         storage.storage.from_(STORAGE_BUCKET).upload(
             safe_name,
             content,
             file_options={
-                "content-type": "application/pdf",
+                "content-type": mime_type,
                 "upsert": "false",
             },
         )
@@ -431,30 +487,18 @@ async def upload_pdf(
                 )
             )
 
-        db.add_all(chunks_to_save)
+        if chunks_to_save:
+            db.add_all(chunks_to_save)
+
         db.commit()
 
         return {
-            "message": "PDF uploaded successfully",
+            "message": "File uploaded successfully.",
             "filename": safe_name,
+            "file_type": mime_type,
             "size": len(content),
-            "text_extracted": bool(extracted_text.strip()),
             "chunk_count": len(chunks),
-            "embedding_count": len(embeddings),
-            "embedding_dimensions": len(embeddings[0]),
-            "extracted_text": extracted_text[:2000],
         }
-
-    except HTTPException:
-        db.rollback()
-
-        if uploaded_to_storage:
-            try:
-                storage.storage.from_(STORAGE_BUCKET).remove([safe_name])
-            except Exception:
-                pass
-
-        raise
 
     except Exception as error:
         db.rollback()
@@ -465,16 +509,23 @@ async def upload_pdf(
             except Exception:
                 pass
 
+        if isinstance(error, HTTPException):
+            raise
+
         raise HTTPException(
             status_code=502,
-            detail=f"PDF processing failed: {str(error)}",
+            detail=f"File upload failed: {str(error)}",
         )
 
 
 # Get uploaded documents
 @app.get("/documents")
 def get_documents(db: Session = Depends(get_db)):
-    documents = db.query(Document).order_by(Document.id.desc()).all()
+    documents = (
+        db.query(Document)
+        .order_by(Document.id.desc())
+        .all()
+    )
 
     document_list = []
 
@@ -497,6 +548,10 @@ def get_documents(db: Session = Depends(get_db)):
         document_list.append({
             "filename": document.filename,
             "size": size,
+            "file_type": ALLOWED_MIME_TYPES.get(
+                Path(document.filename).suffix.lower(),
+                "application/octet-stream",
+            ),
         })
 
     return {
@@ -523,25 +578,19 @@ def delete_document(
 
     storage = get_supabase()
 
-    # Use stored path for new uploads.
-    # Older records may contain an absolute local path.
     stored_path = document.file_path
 
     if Path(stored_path).is_absolute():
         stored_path = safe_name
 
     try:
-        # Delete original PDF from Supabase Storage
         storage.storage.from_(STORAGE_BUCKET).remove([stored_path])
 
-        # Delete all related chunks
         db.query(DocumentChunk).filter(
             DocumentChunk.document_id == document.id
         ).delete(synchronize_session=False)
 
-        # Delete document record
         db.delete(document)
-
         db.commit()
 
         return {
@@ -558,7 +607,7 @@ def delete_document(
         )
 
 
-# Open PDF from Supabase Storage
+# Open PDF or image from Supabase Storage
 @app.get("/documents/{filename}/file")
 def get_document_file(
     filename: str,
@@ -574,11 +623,20 @@ def get_document_file(
             detail="Document not found.",
         )
 
-    content = download_pdf_from_storage(safe_name, document)
+    extension = Path(safe_name).suffix.lower()
+    mime_type = ALLOWED_MIME_TYPES.get(extension)
+
+    if not mime_type:
+        raise HTTPException(
+            status_code=415,
+            detail="Unsupported file type.",
+        )
+
+    content = download_file_from_storage(safe_name, document)
 
     return Response(
         content=content,
-        media_type="application/pdf",
+        media_type=mime_type,
         headers={
             "Content-Disposition": f'inline; filename="{safe_name}"'
         },
@@ -593,6 +651,12 @@ def get_document_text(
 ):
     safe_name = Path(filename).name
 
+    if Path(safe_name).suffix.lower() != ".pdf":
+        raise HTTPException(
+            status_code=415,
+            detail="Text extraction is currently supported only for PDFs.",
+        )
+
     document = get_document_by_filename(db, safe_name)
 
     if not document:
@@ -601,7 +665,7 @@ def get_document_text(
             detail="Document not found.",
         )
 
-    content = download_pdf_from_storage(safe_name, document)
+    content = download_file_from_storage(safe_name, document)
     extracted_text = extract_pdf_text_from_bytes(content)
     chunks = split_text_into_chunks(extracted_text)
 
