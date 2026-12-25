@@ -2,5 +2,8 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "tailwindcss": "^4.3.5"
+  },
+  "dependencies": {
+    "react-pdf": "^11.1.0"
   }
 }

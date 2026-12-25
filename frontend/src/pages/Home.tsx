@@ -14,23 +14,25 @@ function Home({
 }: HomeProps) {
   return (
     <div className="home-page">
-      <header className="page-header">
+      <header className="home-brand-header">
+        <div className="home-brand-icon">D</div>
         <div>
-          <p className="breadcrumb">Workspace / Home</p>
-          <h2>Home</h2>
-          <p className="page-description">
-            Your personal document intelligence workspace.
-          </p>
+          <h1>DocuMind <span>AI</span></h1>
+          <p>Your Intelligent Document Workspace</p>
         </div>
       </header>
 
-      <section className="panel welcome-card">
-        <div className="welcome-content">
-          <p className="welcome-label">YOUR WORKSPACE</p>
+      <section className="home-hero-card">
+        <div className="home-hero-content">
+          <span className="home-hero-label">
+            YOUR WORKSPACE
+          </span>
+
           <h2>Hello, {userName} 👋</h2>
+
           <p>
-            Welcome back! Manage your documents and get meaningful
-            answers with DocuMind AI.
+            Welcome back! Your documents, insights and AI
+            assistant are all in one place.
           </p>
 
           <div className="welcome-actions">
@@ -45,9 +47,14 @@ function Home({
               className="secondary-button"
               onClick={() => onNavigate("/assistant")}
             >
-              Ask AI
+              ✦ Ask AI
             </button>
           </div>
+        </div>
+
+        <div className="home-hero-decoration">
+          <div className="home-hero-orb">✦</div>
+          <span className="home-hero-orb-small">▤</span>
         </div>
       </section>
 
