@@ -20,6 +20,7 @@ type DocumentsProps = {
   onUpload: (event: ChangeEvent<HTMLInputElement>) => void;
   onSelect: (filename: string) => void;
   onRefresh: () => void;
+  onDelete: (filename: string) => void;
 
   onOpenPdf: (filename: string) => void;
   pdfUrl: string;
@@ -41,6 +42,7 @@ function Documents({
   onUpload,
   onSelect,
   onRefresh,
+  onDelete,
   onOpenPdf,
   pdfUrl,
   pdfFilename,
@@ -59,7 +61,6 @@ function Documents({
     if (size >= 1024 * 1024) {
       return `${(size / (1024 * 1024)).toFixed(2)} MB`;
     }
-
     return `${(size / 1024).toFixed(2)} KB`;
   };
 
@@ -76,6 +77,16 @@ function Documents({
     document.body.appendChild(link);
     link.click();
     link.remove();
+  };
+
+  const handleDelete = (filename: string) => {
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${filename}"?`
+    );
+
+    if (confirmed) {
+      onDelete(filename);
+    }
   };
 
   return (
@@ -131,28 +142,40 @@ function Documents({
         ) : (
           <div className="document-list">
             {documents.map((doc) => (
-              <button
-                type="button"
+              <div
                 key={doc.filename}
-                onClick={() => {
-                  onSelect(doc.filename);
-                  onOpenPdf(doc.filename);
-                }}
                 className={`document-item ${
                   selectedDocument === doc.filename
                     ? "document-item-selected"
                     : ""
                 }`}
               >
-                <div className="document-icon">📄</div>
+                <button
+                  type="button"
+                  className="document-open-button"
+                  onClick={() => {
+                    onSelect(doc.filename);
+                    onOpenPdf(doc.filename);
+                  }}
+                >
+                  <div className="document-icon">📄</div>
 
-                <div className="document-info">
-                  <p>{doc.filename}</p>
-                  <span>PDF Document · {formatSize(doc.size)}</span>
-                </div>
+                  <div className="document-info">
+                    <p>{doc.filename}</p>
+                    <span>PDF Document · {formatSize(doc.size)}</span>
+                  </div>
+                </button>
 
-                <span className="document-arrow">›</span>
-              </button>
+                <button
+                  type="button"
+                  className="document-delete-button"
+                  title={`Delete ${doc.filename}`}
+                  onClick={() => handleDelete(doc.filename)}
+                >
+                  <span className="delete-icon">🗑</span>
+                  <span>Delete</span>
+                </button>
+              </div>
             ))}
           </div>
         )}

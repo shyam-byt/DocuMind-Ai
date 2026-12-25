@@ -1,19 +1,20 @@
-import os
 
+import os
 from pathlib import Path
 from typing import Literal
-from app.api.v1.profile import router as profile_router
-from fastapi.responses import FileResponse
 
 import fitz
 from dotenv import load_dotenv
 from fastapi import FastAPI, UploadFile, File, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from google import genai
 from sqlalchemy.orm import Session
+from supabase import create_client, Client as SupabaseClient
 
 from app.api.v1.auth import router as auth_router
+from app.api.v1.profile import router as profile_router
 from app.database import Base, engine, get_db
 from app.models import User, Document, DocumentChunk
 
@@ -23,16 +24,28 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 UPLOAD_DIR = BASE_DIR / "backend" / "uploads"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-
-# Environment variables
 load_dotenv(BASE_DIR / ".env")
 
+
+# Environment variables
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+SUPABASE_URL = os.getenv("SUPABASE_URL")
+SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
 
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 EMBEDDING_MODEL = "gemini-embedding-001"
 
+STORAGE_BUCKET = "documents"
+
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+
+supabase: SupabaseClient | None = None
+
+if SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY:
+    supabase = create_client(
+        SUPABASE_URL,
+        SUPABASE_SERVICE_ROLE_KEY,
+    )
 
 
 # Configuration
@@ -44,29 +57,29 @@ EMBEDDING_BATCH_SIZE = 20
 
 # FastAPI application
 app = FastAPI(title="DocuMind-AI")
+
 Base.metadata.create_all(bind=engine)
+
 app.include_router(auth_router)
 app.include_router(profile_router)
 
 
-# CORS configuration for local and production
+# CORS configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        # Local development
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:5174",
         "http://127.0.0.1:5174",
         "http://10.83.129.218:5173",
-
-        # Render production frontend
         "https://documind-ai-frontend-9kcr.onrender.com",
     ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 # Request models
 class ChatMessage(BaseModel):
@@ -98,18 +111,50 @@ class MultiSearchRequest(BaseModel):
     top_k: int = Field(default=5, ge=1, le=20)
 
 
-# Extract text from PDF
-def extract_pdf_text(file_path: Path):
-    document = fitz.open(file_path)
+# Check Supabase connection
+def get_supabase():
+    if not supabase:
+        raise HTTPException(
+            status_code=500,
+            detail="Supabase Storage is not configured.",
+        )
 
-    extracted_text = ""
+    return supabase
 
-    for page in document:
-        extracted_text += page.get_text()
 
-    document.close()
+# Extract PDF text directly from bytes
+def extract_pdf_text_from_bytes(content: bytes):
+    pdf = fitz.open(stream=content, filetype="pdf")
 
-    return extracted_text
+    try:
+        extracted_text = ""
+
+        for page in pdf:
+            extracted_text += page.get_text()
+
+        return extracted_text
+
+    finally:
+        pdf.close()
+
+
+# Download PDF from Supabase Storage
+def download_pdf_from_storage(filename: str, document: Document):
+    storage = get_supabase()
+
+    stored_path = document.file_path
+
+    if Path(stored_path).is_absolute():
+        stored_path = filename
+
+    try:
+        return storage.storage.from_(STORAGE_BUCKET).download(stored_path)
+
+    except Exception:
+        raise HTTPException(
+            status_code=404,
+            detail="PDF not found in Supabase Storage. Please upload it again.",
+        )
 
 
 # Split text into chunks
@@ -222,7 +267,7 @@ def retrieve_relevant_chunks(
     return relevant_chunks
 
 
-# Retrieve relevant chunks from ALL documents
+# Retrieve relevant chunks from all documents
 def retrieve_chunks_from_all_documents(
     db: Session,
     question: str,
@@ -280,16 +325,27 @@ async def home():
     return {"message": "Welcome to DocuMind-AI"}
 
 
+@app.get("/test")
+async def test():
+    return {"message": "Backend working"}
+
+
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy"}
+    return {
+        "status": "healthy",
+        "storage_configured": supabase is not None,
+    }
 
-# Upload PDF
+
+# Upload PDF to Supabase Storage
 @app.post("/upload")
 async def upload_pdf(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
 ):
+    storage = get_supabase()
+
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
             status_code=400,
@@ -297,9 +353,8 @@ async def upload_pdf(
         )
 
     safe_name = Path(file.filename).name
-    file_path = UPLOAD_DIR / safe_name
 
-    if file_path.exists() or get_document_by_filename(db, safe_name):
+    if get_document_by_filename(db, safe_name):
         raise HTTPException(
             status_code=409,
             detail="This file already exists.",
@@ -325,10 +380,10 @@ async def upload_pdf(
             detail="Gemini API key is not configured.",
         )
 
-    file_path.write_bytes(content)
+    uploaded_to_storage = False
 
     try:
-        extracted_text = extract_pdf_text(file_path)
+        extracted_text = extract_pdf_text_from_bytes(content)
         chunks = split_text_into_chunks(extracted_text)
 
         if not chunks:
@@ -345,9 +400,20 @@ async def upload_pdf(
         if embeddings and len(embeddings[0]) != 3072:
             raise ValueError("Unexpected embedding dimensions.")
 
+        storage.storage.from_(STORAGE_BUCKET).upload(
+            safe_name,
+            content,
+            file_options={
+                "content-type": "application/pdf",
+                "upsert": "false",
+            },
+        )
+
+        uploaded_to_storage = True
+
         document = Document(
             filename=safe_name,
-            file_path=str(file_path),
+            file_path=safe_name,
         )
 
         db.add(document)
@@ -381,12 +447,23 @@ async def upload_pdf(
 
     except HTTPException:
         db.rollback()
-        file_path.unlink(missing_ok=True)
+
+        if uploaded_to_storage:
+            try:
+                storage.storage.from_(STORAGE_BUCKET).remove([safe_name])
+            except Exception:
+                pass
+
         raise
 
     except Exception as error:
         db.rollback()
-        file_path.unlink(missing_ok=True)
+
+        if uploaded_to_storage:
+            try:
+                storage.storage.from_(STORAGE_BUCKET).remove([safe_name])
+            except Exception:
+                pass
 
         raise HTTPException(
             status_code=502,
@@ -402,11 +479,24 @@ def get_documents(db: Session = Depends(get_db)):
     document_list = []
 
     for document in documents:
-        file_path = Path(document.file_path)
+        size = 0
+
+        if supabase:
+            try:
+                files = supabase.storage.from_(STORAGE_BUCKET).list()
+
+                for stored_file in files:
+                    if stored_file.get("name") == document.filename:
+                        metadata = stored_file.get("metadata") or {}
+                        size = int(metadata.get("size") or 0)
+                        break
+
+            except Exception:
+                pass
 
         document_list.append({
             "filename": document.filename,
-            "size": file_path.stat().st_size if file_path.exists() else 0,
+            "size": size,
         })
 
     return {
@@ -414,7 +504,61 @@ def get_documents(db: Session = Depends(get_db)):
         "total": len(document_list),
     }
 
- # Open uploaded PDF in browser
+
+# Delete document from Supabase Storage and PostgreSQL
+@app.delete("/documents/{filename}")
+def delete_document(
+    filename: str,
+    db: Session = Depends(get_db),
+):
+    safe_name = Path(filename).name
+
+    document = get_document_by_filename(db, safe_name)
+
+    if not document:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found in database.",
+        )
+
+    storage = get_supabase()
+
+    # Use stored path for new uploads.
+    # Older records may contain an absolute local path.
+    stored_path = document.file_path
+
+    if Path(stored_path).is_absolute():
+        stored_path = safe_name
+
+    try:
+        # Delete original PDF from Supabase Storage
+        storage.storage.from_(STORAGE_BUCKET).remove([stored_path])
+
+        # Delete all related chunks
+        db.query(DocumentChunk).filter(
+            DocumentChunk.document_id == document.id
+        ).delete(synchronize_session=False)
+
+        # Delete document record
+        db.delete(document)
+
+        db.commit()
+
+        return {
+            "message": "Document deleted successfully.",
+            "filename": safe_name,
+        }
+
+    except Exception as error:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=500,
+            detail=f"Document deletion failed: {str(error)}",
+        )
+
+
+# Open PDF from Supabase Storage
 @app.get("/documents/{filename}/file")
 def get_document_file(
     filename: str,
@@ -430,35 +574,35 @@ def get_document_file(
             detail="Document not found.",
         )
 
-    file_path = Path(document.file_path)
+    content = download_pdf_from_storage(safe_name, document)
 
-    if not file_path.exists() or file_path.suffix.lower() != ".pdf":
-        raise HTTPException(
-            status_code=404,
-            detail="PDF file not found on server.",
-        )
-
-    return FileResponse(
-        path=file_path,
+    return Response(
+        content=content,
         media_type="application/pdf",
         headers={
             "Content-Disposition": f'inline; filename="{safe_name}"'
         },
     )
 
+
 # Get extracted PDF text
 @app.get("/documents/{filename}/text")
-def get_document_text(filename: str):
+def get_document_text(
+    filename: str,
+    db: Session = Depends(get_db),
+):
     safe_name = Path(filename).name
-    file_path = UPLOAD_DIR / safe_name
 
-    if not file_path.exists() or file_path.suffix.lower() != ".pdf":
+    document = get_document_by_filename(db, safe_name)
+
+    if not document:
         raise HTTPException(
             status_code=404,
             detail="Document not found.",
         )
 
-    extracted_text = extract_pdf_text(file_path)
+    content = download_pdf_from_storage(safe_name, document)
+    extracted_text = extract_pdf_text_from_bytes(content)
     chunks = split_text_into_chunks(extracted_text)
 
     return {
@@ -475,9 +619,8 @@ def search_document(
     db: Session = Depends(get_db),
 ):
     safe_name = Path(request.filename).name
-    file_path = UPLOAD_DIR / safe_name
 
-    if not file_path.exists() or file_path.suffix.lower() != ".pdf":
+    if not get_document_by_filename(db, safe_name):
         raise HTTPException(
             status_code=404,
             detail="Document not found.",
@@ -571,9 +714,8 @@ def chat_with_document(
     db: Session = Depends(get_db),
 ):
     safe_name = Path(request.filename).name
-    file_path = UPLOAD_DIR / safe_name
 
-    if not file_path.exists() or file_path.suffix.lower() != ".pdf":
+    if not get_document_by_filename(db, safe_name):
         raise HTTPException(
             status_code=404,
             detail="Document not found.",

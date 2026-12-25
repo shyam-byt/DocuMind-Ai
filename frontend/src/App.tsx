@@ -57,9 +57,7 @@ function App() {
   const [user, setUser] = useState<AuthUser | null>(() => {
     const savedUser = localStorage.getItem("user");
 
-    if (!savedUser) {
-      return null;
-    }
+    if (!savedUser) return null;
 
     try {
       return JSON.parse(savedUser) as AuthUser;
@@ -106,7 +104,7 @@ function App() {
     "Content-Type": "application/json",
   });
 
-  // Release old PDF URL when it changes or component unmounts
+  // Release old PDF URL
   useEffect(() => {
     return () => {
       if (pdfUrl) {
@@ -365,6 +363,55 @@ function App() {
     setPdfLoading(false);
   };
 
+  // Delete document
+  const handleDeleteDocument = async (filename: string) => {
+    if (!token) return;
+
+    try {
+      const response = await fetch(
+        `${API_URL}/documents/${encodeURIComponent(filename)}`,
+        {
+          method: "DELETE",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.detail || "Unable to delete document.");
+      }
+
+      if (selectedDocument === filename) {
+        setSelectedDocument("");
+        setPreviewText("");
+        setPreviewError("");
+        setChunkCount(0);
+      }
+
+      if (pdfFilename === filename) {
+        handleClosePdf();
+      }
+
+      setChatMessages([]);
+      setSources([]);
+      setSearchResults([]);
+      setSearchError("");
+
+      await loadDocuments();
+
+      alert("Document deleted successfully.");
+    } catch (error) {
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Unable to delete document."
+      );
+    }
+  };
+
   // Clear AI chat
   const clearChat = () => {
     setChatMessages([]);
@@ -570,6 +617,7 @@ function App() {
                 onUpload={handleUpload}
                 onSelect={handleDocumentChange}
                 onRefresh={loadDocuments}
+                onDelete={handleDeleteDocument}
                 onOpenPdf={handleOpenPdf}
                 pdfUrl={pdfUrl}
                 pdfFilename={pdfFilename}

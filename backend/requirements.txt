@@ -14,3 +14,4 @@ PyJWT
 cryptography
 email-validator
 pgvector
+supabase
