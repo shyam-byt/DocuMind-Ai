@@ -3688,3 +3688,122 @@ button:disabled {
     font-size: 13px;
   }
 }
+
+/* ========================================
+   GLOBAL MOBILE SCREEN HEIGHT FIX
+======================================== */
+
+@media (max-width: 768px) {
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  :root {
+    --mobile-nav-height: calc(68px + env(safe-area-inset-bottom));
+  }
+
+  .app-layout {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .main-content {
+    display: block;
+    flex: 1;
+    width: 100%;
+    height: calc(100% - var(--mobile-nav-height));
+    min-height: 0;
+    padding: 16px 12px 16px !important;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  /* Every page uses available screen height */
+  .main-content > * {
+    min-height: 100%;
+  }
+
+  /* Bottom Navigation */
+  .mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1000;
+
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+
+    width: 100%;
+    height: var(--mobile-nav-height);
+    min-height: var(--mobile-nav-height);
+
+    padding: 7px 4px calc(7px + env(safe-area-inset-bottom));
+
+    background: #ffffff;
+    border-top: 1px solid var(--border);
+  }
+
+  .mobile-nav-item {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+
+    min-width: 0;
+    padding: 5px 0;
+
+    color: var(--text-secondary);
+    text-decoration: none;
+  }
+
+  .mobile-nav-item.active {
+    color: var(--primary);
+  }
+
+  /* Assistant full screen layout */
+  .main-content:has(.assistant-page) {
+    height: calc(100% - var(--mobile-nav-height));
+    min-height: 0;
+    padding: 0 !important;
+    overflow: hidden;
+  }
+
+  .assistant-page {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .assistant-page .assistant-panel {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    max-height: 100%;
+    padding: 12px;
+    overflow: hidden;
+  }
+
+  .assistant-chat-messages {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+  }
+}
