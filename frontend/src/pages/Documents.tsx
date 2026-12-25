@@ -402,7 +402,10 @@ function Documents({
             <PdfDocument
               file={pdfUrl}
               onLoadSuccess={({ numPages }) => setNumPages(numPages)}
-              onLoadError={(error) => console.error("PDF loading error:", error)}
+              onLoadError={(error) => {
+  console.error("PDF loading error:", error);
+  alert(`PDF Error: ${error.message}`);
+}}
               loading={
                 <div className="loading-state">Loading PDF...</div>
               }
