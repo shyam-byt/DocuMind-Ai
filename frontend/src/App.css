@@ -3689,11 +3689,20 @@ button:disabled {
   }
 }
 
-/* ========================================
-   GLOBAL MOBILE SCREEN HEIGHT FIX
-======================================== */
+/* =========================================
+   FINAL MOBILE SCREEN & NAVIGATION FIX
+========================================= */
 
 @media (max-width: 768px) {
+  :root {
+    --mobile-nav-height: calc(76px + env(safe-area-inset-bottom));
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
 
   html,
   body,
@@ -3703,10 +3712,6 @@ button:disabled {
     min-height: 0;
     margin: 0;
     overflow: hidden;
-  }
-
-  :root {
-    --mobile-nav-height: calc(68px + env(safe-area-inset-bottom));
   }
 
   .app-layout {
@@ -3719,24 +3724,24 @@ button:disabled {
     overflow: hidden;
   }
 
+  /* Main screen content */
   .main-content {
-    display: block;
-    flex: 1;
+    flex: 1 1 auto;
     width: 100%;
-    height: calc(100% - var(--mobile-nav-height));
+    height: auto;
     min-height: 0;
-    padding: 16px 12px 16px !important;
+    padding: 14px 12px 12px !important;
+    margin: 0;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior-y: contain;
   }
 
-  /* Every page uses available screen height */
   .main-content > * {
     min-height: 100%;
   }
 
-  /* Bottom Navigation */
+  /* Fixed bottom navigation */
   .mobile-bottom-nav {
     position: fixed;
     left: 0;
@@ -3752,7 +3757,8 @@ button:disabled {
     height: var(--mobile-nav-height);
     min-height: var(--mobile-nav-height);
 
-    padding: 7px 4px calc(7px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+    padding: 6px 5px env(safe-area-inset-bottom);
 
     background: #ffffff;
     border-top: 1px solid var(--border);
@@ -3760,15 +3766,16 @@ button:disabled {
 
   .mobile-nav-item {
     flex: 1;
+    min-width: 0;
+    height: 100%;
+
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 5px;
 
-    min-width: 0;
     padding: 5px 0;
-
     color: var(--text-secondary);
     text-decoration: none;
   }
@@ -3777,21 +3784,26 @@ button:disabled {
     color: var(--primary);
   }
 
-  /* Assistant full screen layout */
+  /* Assistant layout */
   .main-content:has(.assistant-page) {
-    height: calc(100% - var(--mobile-nav-height));
+    flex: 1 1 auto;
     min-height: 0;
     padding: 0 !important;
     overflow: hidden;
   }
 
   .assistant-page {
+    display: flex;
+    flex-direction: column;
     width: 100%;
     height: 100%;
     min-height: 0;
   }
 
   .assistant-page .assistant-panel {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
     width: 100%;
     height: 100%;
     min-height: 0;
@@ -3803,7 +3815,22 @@ button:disabled {
   .assistant-chat-messages {
     flex: 1;
     min-height: 0;
+    height: auto;
     max-height: none;
+    overflow-x: hidden;
     overflow-y: auto;
   }
 }
+
+/* Small mobile */
+@media (max-width: 380px) {
+  .main-content {
+    padding-left: 9px !important;
+    padding-right: 9px !important;
+  }
+
+  .assistant-page .assistant-panel {
+    padding: 9px;
+  }
+}
+
