@@ -32,6 +32,7 @@ type AuthUser = {
 type Document = {
   filename: string;
   size: number;
+  file_type?: string;
 };
 
 type ChatMessage = {
@@ -80,7 +81,7 @@ function App() {
   const [previewError, setPreviewError] = useState("");
   const [chunkCount, setChunkCount] = useState(0);
 
-  // PDF Viewer
+  // PDF and Image Viewer
   const [pdfUrl, setPdfUrl] = useState("");
   const [pdfFilename, setPdfFilename] = useState("");
   const [pdfLoading, setPdfLoading] = useState(false);
@@ -104,7 +105,7 @@ function App() {
     "Content-Type": "application/json",
   });
 
-  // Release old PDF URL
+  // Release old viewer URL
   useEffect(() => {
     return () => {
       if (pdfUrl) {
@@ -198,6 +199,15 @@ function App() {
       return;
     }
 
+    // Images do not have extracted text
+    if (/\.(png|jpe?g)$/i.test(filename)) {
+      setPreviewText("");
+      setChunkCount(0);
+      setPreviewError("");
+      setPreviewLoading(false);
+      return;
+    }
+
     setPreviewLoading(true);
     setPreviewError("");
 
@@ -251,14 +261,20 @@ function App() {
     }
   }, [selectedDocument, token]);
 
-  // Upload PDF
+  // Upload PDF, PNG and JPG
   const handleUpload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
 
     if (!file || !token) return;
 
-    if (file.type !== "application/pdf") {
-      alert("Please select a PDF file.");
+    const allowedTypes = [
+      "application/pdf",
+      "image/png",
+      "image/jpeg",
+    ];
+
+    if (!allowedTypes.includes(file.type)) {
+      alert("Please select a PDF, PNG or JPG file.");
       event.target.value = "";
       return;
     }
@@ -309,10 +325,7 @@ function App() {
     setSearchError("");
   };
 
-  // Open PDF viewer
-
-
-  // Open PDF viewer
+  // Open PDF or Image viewer
   const handleOpenPdf = async (filename: string) => {
     if (!token || !filename) return;
 
@@ -322,9 +335,9 @@ function App() {
     setPdfUrl("");
 
     try {
-      const pdfRequestUrl = `${API_URL}/documents/${encodeURIComponent(filename)}/file`;
+      const fileUrl = `${API_URL}/documents/${encodeURIComponent(filename)}/file`;
 
-      const response = await fetch(pdfRequestUrl, {
+      const response = await fetch(fileUrl, {
         headers: {
           Authorization: `Bearer ${token}`,
         },
@@ -333,50 +346,65 @@ function App() {
       if (!response.ok) {
         const errorText = await response.text();
 
-        console.error("PDF API Error:", {
+        console.error("File API Error:", {
           status: response.status,
           url: response.url,
           response: errorText,
         });
 
-        throw new Error(`PDF request failed: ${response.status}`);
+        throw new Error(`File request failed: ${response.status}`);
       }
 
-      const contentType = response.headers.get("content-type") || "";
-
-      console.log("PDF API Status:", response.status);
-      console.log("PDF Content Type:", contentType);
-
       const blob = await response.blob();
+      const contentType = blob.type.toLowerCase();
 
-      if (!blob.type.toLowerCase().includes("application/pdf")) {
-        console.error("Invalid PDF response:", {
-          blobType: blob.type,
+      const isPdf =
+        contentType.includes("application/pdf") ||
+        /\.pdf$/i.test(filename);
+
+      const isImage =
+        contentType.includes("image/png") ||
+        contentType.includes("image/jpeg") ||
+        /\.(png|jpe?g)$/i.test(filename);
+
+      if (!isPdf && !isImage) {
+        console.error("Unsupported file response:", {
+          contentType,
+          filename,
           size: blob.size,
         });
 
-        throw new Error("Server did not return a valid PDF.");
+        throw new Error(`Unsupported file type: ${contentType}`);
+      }
+
+      if (blob.size === 0) {
+        throw new Error("The requested file is empty.");
       }
 
       const objectUrl = URL.createObjectURL(blob);
 
       setPdfUrl(objectUrl);
       setSelectedDocument(filename);
+
+      console.log("File opened successfully:", {
+        filename,
+        contentType,
+        size: blob.size,
+      });
     } catch (error) {
-      console.error("PDF loading error:", error);
+      console.error("File loading error:", error);
 
       setPdfError(
         error instanceof Error
           ? error.message
-          : "Unable to open PDF."
+          : "Unable to open document."
       );
     } finally {
       setPdfLoading(false);
     }
   };
 
-
-  // Close PDF viewer
+  // Close viewer
   const handleClosePdf = () => {
     setPdfUrl("");
     setPdfFilename("");
