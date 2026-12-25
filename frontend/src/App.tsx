@@ -273,7 +273,9 @@ function App() {
       "image/jpeg",
     ];
 
-    if (!allowedTypes.includes(file.type)) {
+    const allowedExtensions = /\.(pdf|png|jpe?g)$/i.test(file.name);
+
+    if (!allowedTypes.includes(file.type) || !allowedExtensions) {
       alert("Please select a PDF, PNG or JPG file.");
       event.target.value = "";
       return;
@@ -355,31 +357,53 @@ function App() {
         throw new Error(`File request failed: ${response.status}`);
       }
 
-      const blob = await response.blob();
-      const contentType = blob.type.toLowerCase();
+      const originalBlob = await response.blob();
 
-      const isPdf =
-        contentType.includes("application/pdf") ||
-        /\.pdf$/i.test(filename);
-
-      const isImage =
-        contentType.includes("image/png") ||
-        contentType.includes("image/jpeg") ||
-        /\.(png|jpe?g)$/i.test(filename);
-
-      if (!isPdf && !isImage) {
-        console.error("Unsupported file response:", {
-          contentType,
-          filename,
-          size: blob.size,
-        });
-
-        throw new Error(`Unsupported file type: ${contentType}`);
-      }
-
-      if (blob.size === 0) {
+      if (originalBlob.size === 0) {
         throw new Error("The requested file is empty.");
       }
+
+      const contentType = (
+        response.headers.get("content-type") ||
+        originalBlob.type ||
+        ""
+      ).toLowerCase();
+
+      const isPdf = /\.pdf$/i.test(filename);
+      const isPng = /\.png$/i.test(filename);
+      const isJpeg = /\.(jpg|jpeg)$/i.test(filename);
+
+      if (!isPdf && !isPng && !isJpeg) {
+        throw new Error("Unsupported document format.");
+      }
+
+      let expectedType = "";
+
+      if (isPdf) {
+        expectedType = "application/pdf";
+      } else if (isPng) {
+        expectedType = "image/png";
+      } else if (isJpeg) {
+        expectedType = "image/jpeg";
+      }
+
+      const isValidResponse =
+        contentType.includes(expectedType) ||
+        contentType.includes("application/octet-stream") ||
+        !contentType;
+
+      if (!isValidResponse) {
+        console.error("Unexpected file response:", {
+          contentType,
+          filename,
+          size: originalBlob.size,
+        });
+      }
+
+      // Set correct MIME type using filename
+      const blob = new Blob([originalBlob], {
+        type: expectedType,
+      });
 
       const objectUrl = URL.createObjectURL(blob);
 
@@ -389,6 +413,7 @@ function App() {
       console.log("File opened successfully:", {
         filename,
         contentType,
+        expectedType,
         size: blob.size,
       });
     } catch (error) {
